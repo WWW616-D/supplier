@@ -1,0 +1,278 @@
+# inventory/views.py
+from django.db.models import Sum, Count
+from .models import Inventory, Product
+from django.contrib import messages
+from django.shortcuts import render, redirect
+import pandas as pd
+import json
+
+
+def inventory_dashboard(request):
+    """库存仪表盘：显示库存总览 + 所有库存明细"""
+
+    # 1. 获取所有库存记录（按商品名称排序）
+    inventory_list = Inventory.objects.select_related('product').all()
+
+    # 2. 计算统计数据
+    total_products = inventory_list.count()  # 总商品种类
+    total_quantity = inventory_list.aggregate(Sum('quantity'))['quantity__sum'] or 0  # 总库存数量
+    low_stock_items = [item for item in inventory_list if item.is_low()]  # 低于安全库存的商品
+    out_of_stock_items = [item for item in inventory_list if item.quantity == 0]  # 缺货商品
+
+    # 3. 计算总价值（如果填写了进价）
+    total_value = sum(item.unit_cost * item.quantity for item in inventory_list if item.unit_cost)
+
+    context = {
+        'inventory_list': inventory_list,
+        'total_products': total_products,
+        'total_quantity': total_quantity,
+        'total_value': total_value,
+        'low_stock_items': low_stock_items,
+        'out_of_stock_items': out_of_stock_items,
+        'low_stock_count': len(low_stock_items),
+        'out_of_stock_count': len(out_of_stock_items),
+    }
+
+    return render(request, 'inventory/dashboard.html', context)
+
+
+def find_header_row(df, keywords=['商品', '数量', '单价', '金额', '行号', '合计']):
+    """自动查找哪一行是真正的表头"""
+    for idx, row in df.iterrows():
+        row_str = ' '.join([str(cell) for cell in row if pd.notna(cell)])
+        match_count = sum(1 for kw in keywords if kw in row_str)
+        if match_count >= 2:
+            return idx
+    return 0
+
+
+def import_inventory(request):
+    """导入库存 Excel（自动合并多行表头）"""
+
+    print("=" * 60)
+    print("📍 import_inventory 被调用")
+    print(f"请求方法：{request.method}")
+    print("=" * 60)
+
+    if request.method == 'POST':
+        print("📦 处理 POST 请求")
+
+        # ===== 检查是否是确认导入 =====
+        confirm = request.POST.get('confirm_import')
+        print(f"🔍 confirm_import = '{confirm}'")
+
+        if confirm == '1':
+            print("✅ 进入 confirm_import 分支")
+            # 从 session 恢复 df
+            df_data = request.session.get('df_data')
+            if not df_data:
+                messages.error(request, '请先上传文件')
+                return redirect('import_inventory')
+            df = pd.DataFrame(df_data)
+            try:
+                result = confirm_import(request, df)
+                # 导入完成后清理 session
+                request.session.pop('df_data', None)
+                request.session.pop('file_name', None)
+                return result
+            except Exception as e:
+                print(f"❌ confirm_import 报错：{e}")
+                import traceback
+                traceback.print_exc()
+                messages.error(request, f'导入失败：{e}')
+                return redirect('import_inventory')
+
+        # ===== 否则：处理文件上传 =====
+        file = request.FILES.get('excel_file')
+        print(f"📎 文件：{file}")
+
+        if not file:
+            print("❌ 没有文件")
+            messages.error(request, '请选择文件')
+            return redirect('import_inventory')
+
+        try:
+            # 读取前 5 行，不设表头
+            df_raw = pd.read_excel(file, header=None)
+            print(f"✅ 读取成功，原始行数：{len(df_raw)}")
+
+            # ===== 把前 3 行合并成列名 =====
+            header_row1 = df_raw.iloc[1].fillna('')
+            header_row2 = df_raw.iloc[2].fillna('')
+
+            new_columns = []
+            for i in range(len(header_row1)):
+                col1 = str(header_row1.iloc[i]).strip()
+                col2 = str(header_row2.iloc[i]).strip()
+                if col1 and col1 != 'nan':
+                    if col2 and col2 != 'nan' and col2 != '0':
+                        new_columns.append(f"{col1}_{col2}")
+                    else:
+                        new_columns.append(col1)
+                elif col2 and col2 != 'nan' and col2 != '0':
+                    new_columns.append(col2)
+                else:
+                    new_columns.append(f'列{i+1}')
+
+            # 从第 4 行开始是数据
+            df = df_raw.iloc[3:].copy()
+            df.columns = new_columns
+            df = df.reset_index(drop=True)
+
+            # 填充 NaN 为 0
+            df = df.fillna(0)
+
+            print(f"✅ 合并后的列名：{df.columns.tolist()}")
+            print(f"✅ 数据行数：{len(df)}")
+
+            # ===== 关键：把 df 存到 session =====
+            request.session['df_data'] = df.to_dict('records')
+            request.session['file_name'] = file.name
+            print("✅ df 已保存到 session")
+
+        except Exception as e:
+            print(f"❌ 读取失败：{e}")
+            import traceback
+            traceback.print_exc()
+            messages.error(request, f'文件读取失败：{e}')
+            return redirect('import_inventory')
+
+        # ===== 显示映射页面 =====
+        columns = df.columns.tolist()
+        preview = df.head(5).to_html(classes='preview-table', border=0)
+
+        return render(request, 'inventory/import_mapping.html', {
+            'columns': columns,
+            'preview': preview,
+            'file_name': file.name,
+        })
+
+    # GET 请求：清理旧的 session 数据
+    request.session.pop('df_data', None)
+    request.session.pop('file_name', None)
+    print("📄 GET 请求，显示上传页面")
+    return render(request, 'inventory/import.html')
+
+
+def confirm_import(request, df):
+    """确认导入：根据映射规则入库（以商品名称为唯一基准）"""
+    print("你好！！！")
+    print("=" * 60)
+    print("🔍 confirm_import 被调用了")
+    print(f"📊 df 行数：{len(df)}")
+    print(f"📋 df 列名：{df.columns.tolist()}")
+    print("=" * 60)
+
+    # 获取映射规则
+    mapping = {
+        'name': request.POST.get('map_name'),
+        'quantity': request.POST.get('map_quantity'),
+        'unit': request.POST.get('map_unit'),
+        'category': request.POST.get('map_category'),
+        'safety_stock': request.POST.get('map_safety_stock'),
+        'location': request.POST.get('map_location'),
+    }
+
+    print(f"📋 映射规则：{mapping}")
+
+    # 检查必填字段
+    if not all([mapping['name'], mapping['quantity']]):
+        print("❌ 必填字段缺失！")
+        messages.error(request, '商品名称和数量为必填字段，请重新选择')
+        return redirect('import_inventory')
+
+    success_count = 0
+    error_count = 0
+    errors = []
+
+    for index, row in df.iterrows():
+        try:
+            # 根据映射取数据
+            name = str(row.get(mapping['name'], '')).strip()
+            quantity = float(row.get(mapping['quantity'], 0))
+
+            print(f"📝 第 {index+2} 行：{name} → {quantity}")
+
+            if not name:
+                error_count += 1
+                errors.append(f'第 {index + 2} 行：商品名称为空')
+                continue
+
+            # 单位
+            unit = '个'
+            if mapping.get('unit') and mapping['unit'] in df.columns:
+                unit = str(row.get(mapping['unit'], '个')).strip() or '个'
+
+            # 分类
+            category = ''
+            if mapping.get('category') and mapping['category'] in df.columns:
+                category = str(row.get(mapping['category'], '')).strip()
+
+            # 安全库存
+            safety_stock = 0
+            if mapping.get('safety_stock') and mapping['safety_stock'] in df.columns:
+                try:
+                    safety_stock = float(row.get(mapping['safety_stock'], 0))
+                except:
+                    safety_stock = 0
+
+            # 库位
+            location = '主仓库'
+            if mapping.get('location') and mapping['location'] in df.columns:
+                location = str(row.get(mapping['location'], '主仓库')).strip() or '主仓库'
+
+            # 获取或创建商品
+            product, created = Product.objects.get_or_create(
+                name=name,
+                defaults={
+                    'unit': unit,
+                    'category': category,
+                }
+            )
+
+            print(f"   ✅ 商品：{product.name}，{'新建' if created else '已存在'}")
+
+            # 如果商品已存在但单位或分类变了，更新
+            if not created:
+                if product.unit != unit:
+                    product.unit = unit
+                if product.category != category:
+                    product.category = category
+                product.save()
+
+            # 创建或更新库存
+            inventory, inv_created = Inventory.objects.get_or_create(
+                product=product,
+                defaults={
+                    'quantity': quantity,
+                    'safety_stock': safety_stock,
+                    'location': location,
+                }
+            )
+
+            if not inv_created:
+                inventory.quantity = quantity
+                inventory.safety_stock = safety_stock
+                inventory.location = location
+                inventory.save()
+                print(f"   ✅ 库存已更新：{inventory.quantity}")
+            else:
+                print(f"   ✅ 库存已创建：{inventory.quantity}")
+
+            success_count += 1
+
+        except Exception as e:
+            error_count += 1
+            errors.append(f'第 {index + 2} 行：{str(e)}')
+            print(f"❌ 第 {index+2} 行出错：{e}")
+
+    print(f"\n📊 导入结果：成功 {success_count} 条，失败 {error_count} 条")
+
+    if errors:
+        messages.warning(request, f'导入完成：成功 {success_count} 条，失败 {error_count} 条。错误详情（最多显示5条）：{"；".join(errors[:5])}')
+        print("❌ 有错误，跳转到 import_inventory")
+        return redirect('import_inventory')
+    else:
+        messages.success(request, f'导入完成！成功 {success_count} 条')
+        print("✅ 全部成功，跳转到 inventory_dashboard")
+        return redirect('inventory_dashboard')

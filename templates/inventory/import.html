@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>导入库存</title>
+    <style>
+        * { box-sizing: border-box; font-family: Arial, sans-serif; }
+        body { padding: 30px; background: #f5f7fa; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+
+        .card {
+            background: white;
+            padding: 40px 50px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            max-width: 550px;
+            width: 100%;
+        }
+
+        .back { margin-bottom: 20px; }
+        .back a { color: #3498db; text-decoration: none; }
+
+        h2 { color: #2c3e50; margin-top: 0; }
+        .subtitle { color: #7f8c8d; font-size: 14px; margin-bottom: 30px; }
+
+        .drop-zone {
+            border: 2px dashed #bdc3c7;
+            border-radius: 8px;
+            padding: 40px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.3s;
+        }
+        .drop-zone:hover { border-color: #3498db; }
+        .drop-zone .icon { font-size: 40px; }
+        .drop-zone .text { color: #7f8c8d; margin-top: 10px; }
+        .drop-zone .hint { color: #bdc3c7; font-size: 12px; margin-top: 5px; }
+
+        #file-input { display: none; }
+
+        .file-info {
+            display: none;
+            background: #f8f9fa;
+            padding: 12px 16px;
+            border-radius: 6px;
+            margin-top: 15px;
+            font-size: 14px;
+            color: #2c3e50;
+        }
+        .file-info.show { display: block; }
+
+        .btn-upload {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            background: #27ae60;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        .btn-upload:hover { background: #219a52; }
+        .btn-upload:disabled {
+            background: #bdc3c7;
+            cursor: not-allowed;
+        }
+
+        .template-link {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 13px;
+            color: #7f8c8d;
+        }
+        .template-link a { color: #3498db; text-decoration: none; }
+
+        .messages {
+            margin-bottom: 20px;
+            padding: 12px 16px;
+            border-radius: 6px;
+        }
+        .messages.success { background: #d5f5e3; color: #27ae60; }
+        .messages.error { background: #fadbd8; color: #e74c3c; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <div class="back">
+        <a href="{% url 'inventory_dashboard' %}">← 返回库存</a>
+    </div>
+
+    <h2>📤 导入库存</h2>
+    <p class="subtitle">上传 Excel 文件，自动创建或更新商品和库存</p>
+
+    <!-- 显示消息 -->
+    {% if messages %}
+        {% for message in messages %}
+            <div class="messages {{ message.tags }}">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data" id="upload-form">
+        {% csrf_token %}
+
+        <div class="drop-zone" id="drop-zone">
+            <div class="icon">📂</div>
+            <div class="text">点击选择 Excel 文件，或拖拽到此处</div>
+            <div class="hint">支持 .xlsx, .xls 格式</div>
+        </div>
+        <input type="file" name="excel_file" id="file-input" accept=".xlsx,.xls">
+
+        <div class="file-info" id="file-info">
+            ✅ 已选择：<span id="file-name"></span>
+        </div>
+
+        <button type="submit" class="btn-upload" id="btn-upload" disabled>
+            上传并导入
+        </button>
+    </form>
+
+    <div class="template-link">
+        📄 需要模板？<a href="#">下载 Excel 模板</a>
+    </div>
+</div>
+
+<script>
+    // 点击拖拽区触发文件选择
+    document.getElementById('drop-zone').addEventListener('click', function() {
+        document.getElementById('file-input').click();
+    });
+
+    // 拖拽上传
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const fileInfo = document.getElementById('file-info');
+    const fileName = document.getElementById('file-name');
+    const btnUpload = document.getElementById('btn-upload');
+
+    dropZone.addEventListener('dragover', function(e) {
+        e.preventDefault();
+        this.style.borderColor = '#27ae60';
+        this.style.background = '#f0faf5';
+    });
+
+    dropZone.addEventListener('dragleave', function(e) {
+        e.preventDefault();
+        this.style.borderColor = '#bdc3c7';
+        this.style.background = 'transparent';
+    });
+
+    dropZone.addEventListener('drop', function(e) {
+        e.preventDefault();
+        this.style.borderColor = '#bdc3c7';
+        this.style.background = 'transparent';
+
+        if (e.dataTransfer.files.length) {
+            fileInput.files = e.dataTransfer.files;
+            updateFileInfo(fileInput.files[0]);
+        }
+    });
+
+    // 手动选择文件
+    fileInput.addEventListener('change', function() {
+        if (this.files.length) {
+            updateFileInfo(this.files[0]);
+        }
+    });
+
+    function updateFileInfo(file) {
+        fileName.textContent = file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)';
+        fileInfo.classList.add('show');
+        btnUpload.disabled = false;
+    }
+</script>
+
+</body>
+</html>
