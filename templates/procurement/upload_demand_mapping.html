@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>列映射 - 导入需求</title>
+    <style>
+        * { box-sizing: border-box; font-family: Arial, sans-serif; }
+        body { padding: 30px; background: #f5f7fa; }
+        .card { max-width: 900px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .back a { color: #3498db; text-decoration: none; }
+        h2 { margin-bottom: 5px; }
+        .subtitle { color: #7f8c8d; font-size: 14px; margin-bottom: 20px; }
+        .file-info { background: #eaf2f8; padding: 10px 16px; border-radius: 6px; margin-bottom: 20px; }
+        .file-info strong { color: #2c3e50; }
+
+        .mapping-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px 0; }
+        .mapping-item { display: flex; align-items: center; gap: 10px; }
+        .mapping-item label { min-width: 80px; font-weight: 600; color: #2c3e50; }
+        .mapping-item select { flex: 1; padding: 8px 12px; border: 1px solid #bdc3c7; border-radius: 4px; }
+        .mapping-item .required { color: #e74c3c; }
+
+        .preview-container { max-height: 300px; overflow: auto; border: 1px solid #ecf0f1; border-radius: 6px; margin: 15px 0; }
+        .preview-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .preview-table th { background: #f8f9fa; padding: 8px 12px; text-align: left; border-bottom: 1px solid #ecf0f1; position: sticky; top: 0; }
+        .preview-table td { padding: 6px 12px; border-bottom: 1px solid #f0f0f0; }
+
+        .btn-group { display: flex; gap: 12px; margin-top: 20px; }
+        .btn-primary { padding: 12px 30px; background: #27ae60; color: white; border: none; border-radius: 6px; font-size: 16px; cursor: pointer; }
+        .btn-primary:hover { background: #219a52; }
+        .btn-secondary { padding: 12px 30px; background: #95a5a6; color: white; border: none; border-radius: 6px; font-size: 16px; cursor: pointer; text-decoration: none; display: inline-block; }
+        .btn-secondary:hover { background: #7f8c8d; }
+        .note { margin-top: 15px; padding: 12px 16px; background: #fef9e7; border-left: 4px solid #f1c40f; border-radius: 4px; font-size: 14px; color: #7d6608; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <div class="back"><a href="{% url 'upload_demand' %}">← 重新选择文件</a></div>
+
+    <h2>📤 列映射 - 导入需求</h2>
+    <p class="subtitle">请告诉系统，你的 Excel 里每一列对应什么信息</p>
+
+    <div class="file-info">
+        📄 当前文件：<strong>{{ file_name }}</strong>
+    </div>
+
+    <div class="note">
+        💡 <strong>必填：</strong>商品名称、需求量、单价 &nbsp;|&nbsp; 业务单元为可选
+    </div>
+
+    <form method="post" id="mapping-form">
+        {% csrf_token %}
+        <input type="hidden" name="confirm_import" value="1">
+
+        <div class="mapping-grid">
+            <div class="mapping-item">
+                <label><span class="required">*</span> 商品名称</label>
+                <select name="map_name" required>
+                    <option value="">-- 请选择 --</option>
+                    {% for col in columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="mapping-item">
+                <label><span class="required">*</span> 需求量</label>
+                <select name="map_quantity" required>
+                    <option value="">-- 请选择 --</option>
+                    {% for col in columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="mapping-item">
+                <label><span class="required">*</span> 单价</label>
+                <select name="map_unit_price" required>
+                    <option value="">-- 请选择 --</option>
+                    {% for col in columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="mapping-item">
+                <label>业务单元</label>
+                <select name="map_business_unit">
+                    <option value="">-- 忽略 --</option>
+                    {% for col in columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="preview-container">
+            {{ preview|safe }}
+        </div>
+
+        <div class="btn-group">
+            <button type="submit" class="btn-primary">✅ 确认导入</button>
+            <a href="{% url 'upload_demand' %}" class="btn-secondary">取消</a>
+        </div>
+    </form>
+</div>
+
+</body>
+</html>

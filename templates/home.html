@@ -3,19 +3,25 @@
 <head>
     <title>供货商一体化平台</title>
     <style>
-        body { font-family: Arial; text-align: center; padding: 50px; }
+        body { font-family: Arial; text-align: center; padding: 50px; background: #f5f7fa; }
         .menu { display: flex; justify-content: center; gap: 30px; margin-top: 40px; flex-wrap: wrap; }
-        .menu a { display: block; padding: 20px 40px; background: #3498db; color: white; text-decoration: none; border-radius: 8px; font-size: 18px; }
+        .menu a { display: block; padding: 20px 40px; background: #3498db; color: white; text-decoration: none; border-radius: 8px; font-size: 18px; min-width: 150px; }
         .menu a:hover { background: #2980b9; }
+        .menu a.green { background: #27ae60; }
+        .menu a.green:hover { background: #219a52; }
+        .menu a.orange { background: #e67e22; }
+        .menu a.orange:hover { background: #d35400; }
         h1 { color: #2c3e50; }
+        .subtitle { color: #7f8c8d; }
     </style>
 </head>
 <body>
     <h1>🚀 供货商一体化平台</h1>
-    <p>欢迎使用！请选择要进入的模块：</p>
+    <p class="subtitle">欢迎使用！请选择要进入的模块：</p>
 
     <div class="menu">
-        <a href="{% url 'inventory_dashboard' %}">📊 库存管理</a>
+        <a href="{% url 'inventory_dashboard' %}" class="green">📊 库存管理</a>
+        <a href="{% url 'generate_purchase_plan' %}" class="orange">📦 采购管理</a>
         <a href="#">📈 报表统计</a>
         <a href="#">⚙️ 系统设置</a>
     </div>

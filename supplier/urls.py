@@ -22,6 +22,6 @@ from django.urls import path, include
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('pages.urls')),          # 首页
-    #path('purchase/', include('procurement.urls')),  # 采购
+    path('purchase/', include('procurement.urls')),  # 采购
     path('inventory/', include('inventory.urls')),   # 库存
 ]

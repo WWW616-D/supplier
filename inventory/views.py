@@ -221,7 +221,7 @@ def confirm_import(request, df):
             if mapping.get('location') and mapping['location'] in df.columns:
                 location = str(row.get(mapping['location'], '主仓库')).strip() or '主仓库'
 
-            # 获取或创建商品
+            # ===== 获取或创建商品 =====
             product, created = Product.objects.get_or_create(
                 name=name,
                 defaults={
@@ -240,7 +240,7 @@ def confirm_import(request, df):
                     product.category = category
                 product.save()
 
-            # 创建或更新库存
+            # ===== 获取或创建库存 =====
             inventory, inv_created = Inventory.objects.get_or_create(
                 product=product,
                 defaults={
@@ -250,13 +250,20 @@ def confirm_import(request, df):
                 }
             )
 
+            # ===== 关键改动：数量累加，而不是覆盖 =====
             if not inv_created:
-                inventory.quantity = quantity
-                inventory.safety_stock = safety_stock
-                inventory.location = location
+                # 库存已存在 → 累加数量
+                inventory.quantity += quantity
+                # 安全库存用最新值（如果用户填了新的就更新）
+                if safety_stock > 0:
+                    inventory.safety_stock = safety_stock
+                # 库位用最新值
+                if location != '主仓库':
+                    inventory.location = location
                 inventory.save()
-                print(f"   ✅ 库存已更新：{inventory.quantity}")
+                print(f"   ✅ 库存已更新：{inventory.quantity}（累加了 {quantity}）")
             else:
+                # 库存是新创建的，直接用 quantity
                 print(f"   ✅ 库存已创建：{inventory.quantity}")
 
             success_count += 1
