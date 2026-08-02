@@ -58,12 +58,19 @@
             ✅ 已选择：<span id="file-name"></span>
         </div>
 
+        <div class="template-note">
+            📋 Excel 需包含：<strong>商品名称、需求量、单价</strong>（列名可自定义）
+            <br><br>
+            <label>跳过前几行：</label>
+            <input type="number" name="skip_rows" value="2" min="0" max="20">
+            <span style="font-size:12px;color:#999;">（前几行是标题说明，真正的数据从哪一行开始）</span>
+        </div>
+
         <button type="submit" class="btn-upload" id="btn-upload" disabled>
             上传并映射列
         </button>
     </form>
 </div>
-
 <script>
     document.getElementById('drop-zone').addEventListener('click', function() {
         document.getElementById('file-input').click();

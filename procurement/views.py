@@ -2,7 +2,7 @@ from django.shortcuts import render
 
 # Create your views here.
 # procurement/views.py
-from django.db.models import Sum
+from django.db.models import Sum, Avg
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from .models import DemandItem, PurchasePlan, PurchasePlanItem
@@ -23,7 +23,6 @@ def upload_demand(request):
     if request.method == 'POST':
         print("📦 处理 POST 请求")
 
-        # ===== 检查是否是确认导入 =====
         confirm = request.POST.get('confirm_import')
         print(f"🔍 confirm_import = '{confirm}'")
 
@@ -46,7 +45,6 @@ def upload_demand(request):
                 messages.error(request, f'导入失败：{e}')
                 return redirect('upload_demand')
 
-        # ===== 处理文件上传 =====
         file = request.FILES.get('excel_file')
         print(f"📎 文件：{file}")
 
@@ -56,13 +54,17 @@ def upload_demand(request):
             return redirect('upload_demand')
 
         try:
-            df = pd.read_excel(file)
+            # ===== 获取用户指定的跳过行数 =====
+            skip_rows = int(request.POST.get('skip_rows', 2))
+            print(f"⏭️ 跳过前 {skip_rows} 行")
+
+            # 用用户指定的行作为表头（第 skip_rows+1 行作为表头）
+            df = pd.read_excel(file, header=skip_rows if skip_rows > 0 else 0)
             df = df.fillna('')
 
             # 删除全空列
             df = df.dropna(axis=1, how='all')
-            df = df.loc[:, ~df.columns.str.contains('Unnamed', case=False)]
-
+            # 删除列名包含 Unnamed 的列
             print(f"✅ 读取成功，列名：{df.columns.tolist()}")
             print(f"✅ 数据行数：{len(df)}")
 
@@ -76,7 +78,6 @@ def upload_demand(request):
             messages.error(request, f'文件读取失败：{e}')
             return redirect('upload_demand')
 
-        # ===== 显示映射页面 =====
         columns = df.columns.tolist()
         preview = df.head(5).to_html(classes='preview-table', border=0)
 
@@ -86,11 +87,9 @@ def upload_demand(request):
             'file_name': file.name,
         })
 
-    # GET 请求
     request.session.pop('demand_df_data', None)
     request.session.pop('demand_file_name', None)
     return render(request, 'procurement/upload_demand.html')
-
 
 def confirm_demand_import(request, df):
     """确认需求导入：根据映射规则入库"""
@@ -196,6 +195,12 @@ def generate_purchase_plan(request):
             current_stock = 0
             safety_stock = 0
 
+        # 获取需求中的平均单价
+        price_info = DemandItem.objects.filter(
+            product_name=product_name
+        ).aggregate(avg=Avg('unit_price'))
+        unit_price = float(price_info['avg'] or 0)
+
         # 计算建议采购数量
         suggested = total_demand - current_stock + safety_stock
 
@@ -206,6 +211,7 @@ def generate_purchase_plan(request):
                 'current_stock': current_stock,
                 'safety_stock': safety_stock,
                 'suggested_quantity': suggested,
+                'unit_price': unit_price,
             })
 
     # 3. 如果已经生成过草稿，显示已有草稿
@@ -218,6 +224,7 @@ def generate_purchase_plan(request):
                 plan=draft_plan,
                 product=s['product'],
                 suggested_quantity=s['suggested_quantity'],
+                unit_price=s['unit_price'],
             )
     else:
         draft_plan = PurchasePlan.objects.create(status='draft')
@@ -226,6 +233,7 @@ def generate_purchase_plan(request):
                 plan=draft_plan,
                 product=s['product'],
                 suggested_quantity=s['suggested_quantity'],
+                unit_price=s['unit_price'],
             )
 
     return redirect('purchase_plan_detail', plan_id=draft_plan.id)
@@ -235,14 +243,56 @@ def purchase_plan_detail(request, plan_id):
     plan = get_object_or_404(PurchasePlan, id=plan_id)
     items = plan.items.select_related('product').all()
 
+    # 构建富数据：关联需求汇总、库存信息、单价、行金额
+    enriched_items = []
+    for item in items:
+        # 获取需求汇总（按商品名称）
+        demand_info = DemandItem.objects.filter(
+            product_name=item.product.name
+        ).aggregate(
+            total_demand=Sum('quantity'),
+            avg_price=Avg('unit_price'),
+        )
+
+        # 获取库存信息
+        try:
+            inventory = Inventory.objects.get(product=item.product)
+            current_stock = inventory.quantity
+            safety_stock = inventory.safety_stock
+        except Inventory.DoesNotExist:
+            current_stock = 0
+            safety_stock = 0
+
+        # 单价：优先取计划项已填的，否则取需求的均价
+        unit_price = float(item.unit_price) if item.unit_price else float(demand_info['avg_price'] or 0)
+        # 调整后数量：优先取调整后的，否则取建议的
+        adjusted_qty = item.adjusted_quantity if item.adjusted_quantity is not None else item.suggested_quantity
+        # 行金额
+        line_total = round(adjusted_qty * unit_price, 2)
+
+        enriched_items.append({
+            'id': item.id,
+            'product': item.product,
+            'total_demand': demand_info['total_demand'] or 0,
+            'current_stock': current_stock,
+            'safety_stock': safety_stock,
+            'suggested_quantity': item.suggested_quantity,
+            'adjusted_quantity': item.adjusted_quantity,
+            'unit_price': unit_price,
+            'line_total': line_total,
+        })
+
     # 计算汇总
-    total_items = items.count()
-    total_quantity = sum(item.final_quantity for item in items)
-    total_price = sum(item.total_price or 0 for item in items)
+    total_items = len(enriched_items)
+    total_quantity = sum(
+        (it['adjusted_quantity'] if it['adjusted_quantity'] is not None else it['suggested_quantity'])
+        for it in enriched_items
+    )
+    total_price = sum(it['line_total'] for it in enriched_items)
 
     context = {
         'plan': plan,
-        'items': items,
+        'items': enriched_items,
         'total_items': total_items,
         'total_quantity': total_quantity,
         'total_price': total_price,
@@ -257,13 +307,19 @@ def update_plan_items(request, plan_id):
     if request.method == 'POST':
         action = request.POST.get('action')
 
-        # 更新每个项的调整数量
+        # 更新每个项的调整数量和单价
         for key, value in request.POST.items():
             if key.startswith('adjusted_'):
                 item_id = int(key.split('_')[1])
                 item = PurchasePlanItem.objects.get(id=item_id, plan=plan)
                 if value:
                     item.adjusted_quantity = float(value)
+                    item.save()
+            elif key.startswith('price_'):
+                item_id = int(key.split('_')[1])
+                item = PurchasePlanItem.objects.get(id=item_id, plan=plan)
+                if value:
+                    item.unit_price = float(value)
                     item.save()
 
         if action == 'confirm':

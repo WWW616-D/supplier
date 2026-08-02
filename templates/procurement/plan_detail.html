@@ -80,24 +80,34 @@
                     <th>安全库存</th>
                     <th>建议采购</th>
                     <th>调整后数量</th>
+                    <th>单价 (¥)</th>
+                    <th>金额 (¥)</th>
                 </tr>
             </thead>
             <tbody>
                 {% for item in items %}
                 <tr>
                     <td>{{ item.product.name }}</td>
-                    <td>{{ item.total_demand|default:"-" }}</td>
-                    <td>{{ item.current_stock|default:"-" }}</td>
-                    <td>{{ item.safety_stock|default:"-" }}</td>
+                    <td>{{ item.total_demand|floatformat:1 }}</td>
+                    <td>{{ item.current_stock|floatformat:1 }}</td>
+                    <td>{{ item.safety_stock|floatformat:1 }}</td>
                     <td>{{ item.suggested_quantity|floatformat:1 }}</td>
                     <td>
                         <input type="number" name="adjusted_{{ item.id }}"
                                value="{{ item.adjusted_quantity|default:item.suggested_quantity }}"
                                step="0.5" class="input-quantity">
                     </td>
+                    <td>
+                        <input type="number" name="price_{{ item.id }}"
+                               value="{{ item.unit_price|floatformat:2 }}"
+                               step="0.01" class="input-quantity" style="width:90px;">
+                    </td>
+                    <td style="font-weight:600; color:#2c3e50;">
+                        ¥{{ item.line_total|floatformat:2 }}
+                    </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="6" style="text-align:center; color:#999; padding:40px;">
+                <tr><td colspan="8" style="text-align:center; color:#999; padding:40px;">
                     📭 暂无采购计划，请先 <a href="{% url 'upload_demand' %}">上传需求</a>
                 </td></tr>
                 {% endfor %}
