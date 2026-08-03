@@ -1,0 +1,87 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-hans">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}食材供应链系统{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/app.css' %}">
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+<div class="layout">
+
+    <!-- ========== 侧边栏 ========== -->
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-icon">📦</div>
+            <span class="brand-name">食材供应链系统</span>
+        </div>
+
+        <nav class="nav">
+            <div class="nav-list">
+                <a href="{% url 'home' %}" class="nav-item {% if request.path == '/' %}active{% endif %}">
+                    <span class="nav-icon">📊</span>工作台
+                </a>
+                <a href="{% url 'purchase_plan_list' %}" class="nav-item {% if '/purchase/' in request.path %}active{% endif %}">
+                    <span class="nav-icon">🛒</span>采购管理
+                </a>
+                <a href="{% url 'inventory_dashboard' %}" class="nav-item {% if '/inventory/' in request.path %}active{% endif %}">
+                    <span class="nav-icon">📦</span>库存管理
+                </a>
+                <span class="nav-item disabled">
+                    <span class="nav-icon">⇄</span>调拨管理<span class="dev-tag">开发中</span>
+                </span>
+                <span class="nav-item disabled">
+                    <span class="nav-icon">🚚</span>配送管理<span class="dev-tag">开发中</span>
+                </span>
+                <span class="nav-item disabled">
+                    <span class="nav-icon">📈</span>报表中心<span class="dev-tag">开发中</span>
+                </span>
+                <span class="nav-item disabled">
+                    <span class="nav-icon">⚙️</span>系统设置<span class="dev-tag">开发中</span>
+                </span>
+            </div>
+        </nav>
+
+        <div class="user-card">
+            <div class="user-card-inner">
+                <div class="user-avatar">A</div>
+                <div style="flex:1;min-width:0">
+                    <p class="user-name">Admin User</p>
+                    <p class="user-role">超级管理员</p>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ========== 主区域 ========== -->
+    <div class="main">
+        <header class="topbar">
+            <h1 class="topbar-title">{% block page_title %}工作台{% endblock %}</h1>
+            <div class="topbar-actions">
+                <div class="search-box">
+                    <span>🔍</span>
+                    <input type="text" placeholder="搜索单号 / 商品名称...">
+                </div>
+                <button class="bell" type="button" aria-label="通知">🔔</button>
+            </div>
+        </header>
+
+        <main class="content">
+            <div class="content-inner">
+                {% if messages %}
+                    <div class="messages">
+                        {% for message in messages %}
+                            <div class="alert alert-{{ message.tags }}">{{ message }}</div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+                {% block content %}{% endblock %}
+            </div>
+        </main>
+    </div>
+
+</div>
+</body>
+</html>

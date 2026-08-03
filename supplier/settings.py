@@ -122,6 +122,9 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 
+# 项目根目录 static 文件夹（自定义 CSS/JS）
+STATICFILES_DIRS = [BASE_DIR / "static"]
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/6.0/ref/settings/#default-auto-field
 

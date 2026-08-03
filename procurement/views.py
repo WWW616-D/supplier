@@ -164,6 +164,34 @@ def confirm_demand_import(request, df):
         return redirect('generate_purchase_plan')
 
 
+def purchase_plan_list(request):
+    """采购计划列表（采购管理首页）"""
+    plans = PurchasePlan.objects.prefetch_related('items__product').order_by('-created_at')
+
+    enriched = []
+    for plan in plans:
+        total_items = plan.items.count()
+        total_price = 0
+        for it in plan.items.all():
+            qty = it.adjusted_quantity if it.adjusted_quantity is not None else it.suggested_quantity
+            price = float(it.unit_price) if it.unit_price else 0
+            total_price += qty * price
+        enriched.append({
+            'plan': plan,
+            'total_items': total_items,
+            'total_price': round(total_price, 2),
+        })
+
+    context = {
+        'plans': enriched,
+        'plan_count': len(enriched),
+        'draft_count': PurchasePlan.objects.filter(status='draft').count(),
+        'confirmed_count': PurchasePlan.objects.filter(status='confirmed').count(),
+        'completed_count': PurchasePlan.objects.filter(status='completed').count(),
+    }
+    return render(request, 'procurement/plan_list.html', context)
+
+
 def generate_purchase_plan(request):
     """生成采购计划"""
 

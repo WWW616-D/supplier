@@ -1,0 +1,92 @@
+{% extends 'base.html' %}
+
+{% block title %}采购管理 - 食材供应链系统{% endblock %}
+{% block page_title %}采购管理{% endblock %}
+
+{% block content %}
+    <div class="page-header">
+        <div>
+            <h2 class="page-title">🛒 采购管理</h2>
+            <p class="page-subtitle">管理采购计划、需求上传与供应商协同。</p>
+        </div>
+        <div class="page-actions">
+            <a href="{% url 'upload_demand' %}" class="btn btn-outline">
+                <span>📤</span>上传需求
+            </a>
+            <a href="{% url 'upload_demand' %}" class="btn btn-primary">
+                <span>➕</span>新建采购计划
+            </a>
+        </div>
+    </div>
+
+    <!-- KPI 统计 -->
+    <div class="kpi-grid">
+        <div class="card kpi-card">
+            <div class="kpi-label"><span>采购计划总数</span><span class="kpi-icon">📋</span></div>
+            <div class="kpi-value"><span>{{ plan_count }}</span></div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label"><span>草稿</span><span class="kpi-icon">📝</span></div>
+            <div class="kpi-value"><span>{{ draft_count }}</span></div>
+            <p class="kpi-desc">待确认</p>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label"><span>已确认</span><span class="kpi-icon">✅</span></div>
+            <div class="kpi-value"><span>{{ confirmed_count }}</span></div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-label"><span>已完成</span><span class="kpi-icon">🏁</span></div>
+            <div class="kpi-value"><span>{{ completed_count }}</span></div>
+        </div>
+    </div>
+
+    <!-- 采购计划列表 -->
+    <div class="card table-card">
+        <div class="card-header card-header-bordered">
+            <h3 class="card-title">采购计划</h3>
+        </div>
+        <div class="card-content p-0">
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>采购单号</th>
+                            <th>创建时间</th>
+                            <th>商品数</th>
+                            <th>总金额 (¥)</th>
+                            <th>状态</th>
+                            <th style="text-align:right">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in plans %}
+                        <tr>
+                            <td>
+                                <a href="{% url 'purchase_plan_detail' item.plan.id %}" class="td-link">采购计划 #{{ item.plan.id }}</a>
+                            </td>
+                            <td class="td-muted">{{ item.plan.created_at|date:"Y-m-d H:i" }}</td>
+                            <td class="td-strong">{{ item.total_items }}</td>
+                            <td class="td-strong">¥{{ item.total_price|floatformat:2 }}</td>
+                            <td>
+                                {% if item.plan.status == 'draft' %}<span class="badge badge-amber">草稿</span>
+                                {% elif item.plan.status == 'confirmed' %}<span class="badge badge-green">已确认</span>
+                                {% elif item.plan.status == 'ordered' %}<span class="badge badge-blue">已采购</span>
+                                {% else %}<span class="badge badge-gray">已完成</span>{% endif %}
+                            </td>
+                            <td style="text-align:right">
+                                <a href="{% url 'purchase_plan_detail' item.plan.id %}" class="text-primary fw-500" style="font-size:13px">查看</a>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="6" class="table-empty">
+                                📭 暂无采购计划，点击右上角「上传需求」或「新建采购计划」开始。
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+{% endblock %}

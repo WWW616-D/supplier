@@ -1,0 +1,10 @@
+{
+  "description": "Provides a fully localized Chinese version of a system to enhance accessibility and usability for Chinese-speaking users.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
