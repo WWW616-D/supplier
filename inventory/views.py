@@ -5,6 +5,72 @@ from django.contrib import messages
 from django.shortcuts import render, redirect
 import pandas as pd
 import json
+from procurement import importer
+
+
+def _to_float(v):
+    """尽力转 float；失败返回 0。"""
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def create_inventory_from_records(request, records):
+    """从解析记录创建/更新 Product + Inventory。名称空跳过；负数即扣减。"""
+    success = 0
+    ignored = 0
+    for r in records:
+        name = str(r.get('name', '')).strip()
+        if not name:
+            ignored += 1
+            continue
+        qty = _to_float(r.get('quantity'))
+        price = _to_float(r.get('price'))
+        unit = str(r.get('unit') or '').strip()
+        category = str(r.get('category') or '').strip()
+        safety = _to_float(r.get('safety_stock'))
+        location = str(r.get('location') or '').strip() or '主仓库'
+        try:
+            product, created = Product.objects.get_or_create(
+                name=name,
+                defaults={'unit': unit or '个', 'category': category},
+            )
+            if not created:
+                if unit:
+                    product.unit = unit
+                if category:
+                    product.category = category
+                product.save()
+
+            inv, inv_created = Inventory.objects.get_or_create(
+                product=product,
+                defaults={
+                    'quantity': qty,
+                    'unit_cost': price if price else None,
+                    'safety_stock': safety,
+                    'location': location,
+                },
+            )
+            if not inv_created:
+                inv.quantity += qty  # 累加，负数即扣减
+                if price:
+                    inv.unit_cost = price
+                if safety:
+                    inv.safety_stock = safety
+                if location != '主仓库':
+                    inv.location = location
+                inv.save()
+            success += 1
+        except Exception as e:
+            print(f"❌ 库存创建失败 {name}: {e}")
+            ignored += 1
+
+    msg = f'库存导入完成！共 {success} 条'
+    if ignored:
+        msg += f'，忽略 {ignored} 行（无效数据）'
+    messages.success(request, msg)
+    return redirect('inventory_dashboard')
 
 
 def inventory_dashboard(request):
@@ -20,7 +86,8 @@ def inventory_dashboard(request):
     out_of_stock_items = [item for item in inventory_list if item.quantity == 0]  # 缺货商品
 
     # 3. 计算总价值（如果填写了进价）
-    total_value = sum(item.unit_cost * item.quantity for item in inventory_list if item.unit_cost)
+    # 注意 unit_cost 是 Decimal、quantity 是 float，需先转 float 再相乘
+    total_value = sum(float(item.unit_cost) * item.quantity for item in inventory_list if item.unit_cost)
 
     context = {
         'inventory_list': inventory_list,
@@ -62,6 +129,14 @@ def import_inventory(request):
         print(f"🔍 confirm_import = '{confirm}'")
 
         if confirm == '1':
+            # ===== 智能解析确认分支（双格式）=====
+            records = request.session.get('imp_records_inv')
+            if records:
+                request.session.pop('imp_records_inv', None)
+                request.session.pop('imp_file_name_inv', None)
+                return create_inventory_from_records(request, records)
+
+            # ===== 列映射确认分支（兜底）=====
             print("✅ 进入 confirm_import 分支")
             # 从 session 恢复 df
             df_data = request.session.get('df_data')
@@ -91,7 +166,40 @@ def import_inventory(request):
             messages.error(request, '请选择文件')
             return redirect('import_inventory')
 
+        # ===== 智能解析（双格式兼容，失败则回退列映射）=====
+        records = []
         try:
+            wb = importer.load_workbook(file)
+            style = importer.detect_style(wb)
+            if style == 'chengxiang':
+                records = importer.extract_chengxiang(wb)
+            else:
+                records, ok = importer.extract_flat(wb)
+                if not ok:
+                    records = []
+        except Exception as e:
+            print(f"⚠️ 库存智能解析失败：{e}")
+            import traceback
+            traceback.print_exc()
+            records = []
+
+        if records:
+            request.session['imp_records_inv'] = records
+            request.session['imp_file_name_inv'] = file.name
+            sheet_count = len({r.get('sheet', '') for r in records})
+            negative_count = sum(1 for r in records if _to_float(r.get('quantity')) < 0)
+            return render(request, 'import_preview.html', {
+                'preview_type': 'inventory',
+                'file_name': file.name,
+                'total': len(records),
+                'sheet_count': sheet_count,
+                'negative_count': negative_count,
+                'records': records[:20],
+            })
+
+        # ===== 回退：原有列映射流程 =====
+        try:
+            file.seek(0)
             # 读取前 5 行，不设表头
             df_raw = pd.read_excel(file, header=None)
             print(f"✅ 读取成功，原始行数：{len(df_raw)}")
@@ -150,6 +258,8 @@ def import_inventory(request):
     # GET 请求：清理旧的 session 数据
     request.session.pop('df_data', None)
     request.session.pop('file_name', None)
+    request.session.pop('imp_records_inv', None)
+    request.session.pop('imp_file_name_inv', None)
     print("📄 GET 请求，显示上传页面")
     return render(request, 'inventory/import.html')
 

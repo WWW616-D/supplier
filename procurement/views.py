@@ -10,10 +10,50 @@ from inventory.models import Product, Inventory
 
 # procurement/views.py
 import pandas as pd
+from . import importer
+
+
+def _to_float(v):
+    """尽力转 float；失败返回 0。"""
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def create_demands_from_records(request, records, business_unit=''):
+    """从解析记录批量创建 DemandItem。名称空跳过(忽略)，负数照常导入。"""
+    success = 0
+    ignored = 0
+    source_file = request.session.get('imp_file_name', '')
+    for r in records:
+        name = str(r.get('name', '')).strip()
+        if not name:
+            ignored += 1
+            continue
+        try:
+            sheet = str(r.get('sheet', '')).strip()
+            src = f"{source_file} > {sheet}".strip(' >')
+            DemandItem.objects.create(
+                product_name=name,
+                business_unit=r.get('business_unit') or business_unit,
+                quantity=_to_float(r.get('quantity')),
+                unit_price=_to_float(r.get('price')),
+                source_sheet=src,
+            )
+            success += 1
+        except Exception as e:
+            print(f"❌ 需求创建失败 {name}: {e}")
+            ignored += 1
+    msg = f'需求导入完成！共 {success} 条'
+    if ignored:
+        msg += f'，忽略 {ignored} 行（无效数据）'
+    messages.success(request, msg)
+    return redirect('generate_purchase_plan')
 
 
 def upload_demand(request):
-    """上传业务单元需求 Excel（列映射模式）"""
+    """上传业务单元需求 Excel（双格式兼容：智能解析 + 列映射兜底）"""
 
     print("=" * 60)
     print("📍 upload_demand 被调用")
@@ -27,6 +67,16 @@ def upload_demand(request):
         print(f"🔍 confirm_import = '{confirm}'")
 
         if confirm == '1':
+            # ===== 智能解析确认分支（城乡 / 自动识别 flat）=====
+            records = request.session.get('imp_records')
+            if records:
+                bu = request.session.get('imp_business_unit', '')
+                request.session.pop('imp_records', None)
+                request.session.pop('imp_file_name', None)
+                request.session.pop('imp_business_unit', None)
+                return create_demands_from_records(request, records, bu)
+
+            # ===== 列映射确认分支（兜底）=====
             print("✅ 进入 confirm_demand_import 分支")
             df_data = request.session.get('demand_df_data')
             if not df_data:
@@ -53,7 +103,42 @@ def upload_demand(request):
             messages.error(request, '请选择文件')
             return redirect('upload_demand')
 
+        # ===== 智能解析（双格式兼容，失败则回退列映射）=====
+        records = []
+        style = None
         try:
+            wb = importer.load_workbook(file)
+            style = importer.detect_style(wb)
+            if style == 'chengxiang':
+                records = importer.extract_chengxiang(wb)
+            else:
+                records, ok = importer.extract_flat(wb)
+                if not ok:
+                    records = []
+        except Exception as e:
+            print(f"⚠️ 智能解析失败：{e}")
+            import traceback
+            traceback.print_exc()
+            records = []
+
+        if records:
+            request.session['imp_records'] = records
+            request.session['imp_file_name'] = file.name
+            request.session['imp_business_unit'] = '城乡' if style == 'chengxiang' else ''
+            sheet_count = len({r.get('sheet', '') for r in records})
+            negative_count = sum(1 for r in records if _to_float(r.get('quantity')) < 0)
+            return render(request, 'import_preview.html', {
+                'preview_type': 'demand',
+                'file_name': file.name,
+                'total': len(records),
+                'sheet_count': sheet_count,
+                'negative_count': negative_count,
+                'records': records[:20],
+            })
+
+        # ===== 回退：原有列映射流程 =====
+        try:
+            file.seek(0)
             # ===== 获取用户指定的跳过行数 =====
             skip_rows = int(request.POST.get('skip_rows', 2))
             print(f"⏭️ 跳过前 {skip_rows} 行")
@@ -89,6 +174,9 @@ def upload_demand(request):
 
     request.session.pop('demand_df_data', None)
     request.session.pop('demand_file_name', None)
+    request.session.pop('imp_records', None)
+    request.session.pop('imp_file_name', None)
+    request.session.pop('imp_business_unit', None)
     return render(request, 'procurement/upload_demand.html')
 
 def confirm_demand_import(request, df):
@@ -206,13 +294,12 @@ def generate_purchase_plan(request):
         product_name = item['product_name']
         total_demand = item['total_demand']
 
-        # 根据商品名称查找 Product
+        # 根据商品名称查找 Product；不存在则自动创建，保证需求一定能生成计划
         try:
             product = Product.objects.get(name=product_name)
         except Product.DoesNotExist:
-            # 如果商品不存在，跳过或创建
-            print(f"⚠️ 商品 '{product_name}' 不存在，请先导入库存")
-            continue
+            product = Product.objects.create(name=product_name, unit='个', category='')
+            print(f"⚠️ 商品 '{product_name}' 不存在，已自动创建")
 
         # 获取当前库存和安全库存
         try:

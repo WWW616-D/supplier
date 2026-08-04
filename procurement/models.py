@@ -38,7 +38,7 @@ class PurchasePlanItem(models.Model):
     def total_price(self):
         """总价"""
         if self.actual_quantity and self.unit_price:
-            return self.actual_quantity * self.unit_price
+            return float(self.actual_quantity) * float(self.unit_price)
         return None
 # procurement/models.py
 class DemandItem(models.Model):

@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+
+{% block title %}导入预览 - 食材供应链系统{% endblock %}
+{% block page_title %}
+    {% if preview_type == 'inventory' %}库存管理{% else %}采购管理{% endif %}
+{% endblock %}
+
+{% block content %}
+    <div class="card maxw-lg" style="padding:0 24px 24px">
+        <div class="page-header" style="margin-bottom:0">
+            <div>
+                <h2 class="page-title" style="margin-top:24px">
+                    {% if preview_type == 'inventory' %}📤 导入库存 - 预览{% else %}📤 导入需求 - 预览{% endif %}
+                </h2>
+                <p class="page-subtitle">已自动识别文件格式，确认后导入以下数据。</p>
+            </div>
+            {% if preview_type == 'inventory' %}
+            <a href="{% url 'import_inventory' %}" class="btn btn-outline btn-sm">← 重新选择文件</a>
+            {% else %}
+            <a href="{% url 'upload_demand' %}" class="btn btn-outline btn-sm">← 重新选择文件</a>
+            {% endif %}
+        </div>
+
+        <div class="file-chip">📄 当前文件：<strong>{{ file_name }}</strong></div>
+
+        <div class="kpi-grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))">
+            <div class="card kpi-card">
+                <div class="kpi-label"><span>待导入记录</span></div>
+                <div class="kpi-value"><span>{{ total }}</span></div>
+            </div>
+            {% if sheet_count and sheet_count > 1 %}
+            <div class="card kpi-card">
+                <div class="kpi-label"><span>工作表数</span></div>
+                <div class="kpi-value"><span>{{ sheet_count }}</span></div>
+            </div>
+            {% endif %}
+            <div class="card kpi-card">
+                <div class="kpi-label"><span>负数量行</span></div>
+                <div class="kpi-value"><span>{{ negative_count|default:0 }}</span></div>
+                <p class="kpi-desc">退货/差额，将照常导入</p>
+            </div>
+        </div>
+
+        <div class="note">
+            💡 商品名称为空的行已自动忽略；负数量（退货）会照常导入。
+            {% if preview_type == 'inventory' %}确认后按商品名累加库存，负数即扣减。{% endif %}
+        </div>
+
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="confirm_import" value="1">
+
+            <div class="table-wrap" style="border:1px solid var(--border);border-radius:8px;overflow:hidden">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>商品名称</th>
+                            <th>数量</th>
+                            <th>单价 (¥)</th>
+                            {% if sheet_count and sheet_count > 1 %}<th>工作表</th>{% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in records %}
+                        <tr>
+                            <td class="td-muted">{{ forloop.counter }}</td>
+                            <td class="td-strong">{{ r.name }}</td>
+                            <td class="{% if r.quantity < 0 %}text-danger{% endif %}">{{ r.quantity }}</td>
+                            <td class="td-muted">{{ r.price }}</td>
+                            {% if sheet_count and sheet_count > 1 %}<td class="td-muted">{{ r.sheet }}</td>{% endif %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="text-muted mt-4" style="font-size:13px">
+                {% if total > records|length %}仅显示前 {{ records|length }} 条，共 {{ total }} 条。{% endif %}
+            </p>
+
+            <div class="gap-3 mt-4" style="justify-content:flex-end">
+                {% if preview_type == 'inventory' %}
+                <a href="{% url 'import_inventory' %}" class="btn btn-outline">取消</a>
+                {% else %}
+                <a href="{% url 'upload_demand' %}" class="btn btn-outline">取消</a>
+                {% endif %}
+                <button type="submit" class="btn btn-primary">✅ 确认导入</button>
+            </div>
+        </form>
+    </div>
+{% endblock %}
